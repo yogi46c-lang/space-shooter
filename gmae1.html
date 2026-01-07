@@ -1,0 +1,202 @@
+<script>
+const c = document.getElementById("game");
+const ctx = c.getContext("2d");
+
+/* ---------- GAME STATE ---------- */
+let state="intro", score=0, level=1, lives=3;
+let enemySpeed=2, spawnRate=900, nextBossScore=10;
+let rapid=false, triple=false;
+
+/* ---------- PLAYER ---------- */
+const player={x:180,y:440,w:40,h:30,speed:6};
+
+/* ---------- OBJECTS ---------- */
+let bullets=[], enemies=[], enemyBullets=[], powerUps=[];
+let boss=null, bossBullets=[];
+
+/* ---------- STARS ---------- */
+let stars=[...Array(80)].map(()=>({x:Math.random()*400,y:Math.random()*500,s:Math.random()*2+1}));
+
+/* ---------- CONTROLS ---------- */
+const keys={};
+addEventListener("keydown",e=>keys[e.key]=true);
+addEventListener("keyup",e=>keys[e.key]=false);
+
+/* ---------- HELPERS ---------- */
+function hit(a,b,aw,ah,bw,bh){
+  return a.x<b.x+bw && a.x+aw>b.x && a.y<b.y+bh && a.y+ah>b.y;
+}
+
+/* ---------- DRAW PLAYER ---------- */
+function drawShip(x,y){
+  ctx.fillStyle="lime";
+  ctx.beginPath();
+  ctx.moveTo(x+20,y);
+  ctx.lineTo(x,y+30);
+  ctx.lineTo(x+40,y+30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle="cyan";
+  ctx.fillRect(x+17,y+12,6,10);
+}
+
+/* ---------- ENEMY SPAWN ---------- */
+function spawnEnemy(){
+  const r=Math.random();
+  let type="scout";
+  if(r>0.85) type="shooter";
+  else if(r>0.65) type="tank";
+  else if(r>0.45) type="zigzag";
+
+  enemies.push({
+    x:Math.random()*360,
+    y:0,
+    type,
+    hp: type==="tank"?3:1,
+    dx: type==="zigzag"?2:0,
+    cooldown:0
+  });
+}
+
+/* ---------- BOSS ---------- */
+function spawnBoss(){
+  boss={x:80,y:60,w:240,h:50,hp:40+level*15,cooldown:0};
+}
+
+/* ---------- UPDATE ---------- */
+function update(){
+  if(state!=="play") return;
+
+  stars.forEach(s=>{s.y+=s.s;if(s.y>500)s.y=0;});
+
+  if(keys.ArrowLeft&&player.x>0)player.x-=player.speed;
+  if(keys.ArrowRight&&player.x<360)player.x+=player.speed;
+
+  if(keys[" "]){
+    if(triple)[-6,0,6].forEach(dx=>bullets.push({x:player.x+20,y:player.y,dx}));
+    else bullets.push({x:player.x+20,y:player.y,dx:0});
+    keys[" "]=false;
+  }
+
+  bullets.forEach((b,i)=>{b.y-=7;b.x+=b.dx;if(b.y<0)bullets.splice(i,1);});
+
+  enemies.forEach((e,i)=>{
+    e.y+=enemySpeed;
+    e.x+=e.dx;
+    if(e.x<0||e.x>360)e.dx*=-1;
+
+    if(e.type==="shooter"){
+      e.cooldown++;
+      if(e.cooldown>90){
+        enemyBullets.push({x:e.x+15,y:e.y+30});
+        e.cooldown=0;
+      }
+    }
+
+    if(e.y>500){ enemies.splice(i,1); lives--; }
+  });
+
+  enemies.forEach((e,ei)=>{
+    bullets.forEach((b,bi)=>{
+      if(hit(b,e,4,10,30,30)){
+        bullets.splice(bi,1);
+        e.hp--;
+        if(e.hp<=0){
+          enemies.splice(ei,1);
+          score++;
+          if(Math.random()<0.2)powerUps.push({x:e.x,y:e.y});
+        }
+      }
+    });
+  });
+
+  enemyBullets.forEach((eb,i)=>{
+    eb.y+=4;
+    if(hit(eb,player,6,10,40,30)){ enemyBullets.splice(i,1); lives--; }
+  });
+
+  if(score>=nextBossScore&&!boss){
+    state="bossIntro";
+    setTimeout(()=>{spawnBoss();state="play";},2000);
+    nextBossScore+=10;
+  }
+
+  if(boss){
+    boss.cooldown++;
+    if(boss.cooldown>50){
+      bossBullets.push({x:boss.x+boss.w/2,y:boss.y+boss.h});
+      boss.cooldown=0;
+    }
+
+    bullets.forEach((b,bi)=>{
+      if(hit(b,boss,4,10,boss.w,boss.h)){
+        bullets.splice(bi,1);
+        boss.hp--;
+      }
+    });
+
+    if(boss.hp<=0){ boss=null; level++; enemySpeed++; }
+  }
+
+  if(lives<=0) state="gameover";
+}
+
+/* ---------- DRAW ---------- */
+function draw(){
+  ctx.clearRect(0,0,400,500);
+
+  ctx.fillStyle="white";
+  stars.forEach(s=>ctx.fillRect(s.x,s.y,2,2));
+
+  if(state==="intro"){
+    ctx.font="24px Arial";
+    ctx.fillText("SPACE DEFENSE",90,220);
+    ctx.fillText("Press SPACE",140,260);
+    if(keys[" "])state="play";
+    return;
+  }
+
+  if(state==="bossIntro"){
+    ctx.font="22px Arial";
+    ctx.fillText("⚠ BOSS INCOMING ⚠",90,240);
+    return;
+  }
+
+  if(state==="gameover"){
+    ctx.font="30px Arial";
+    ctx.fillText("GAME OVER",100,250);
+    return;
+  }
+
+  drawShip(player.x,player.y);
+
+  ctx.fillStyle="yellow";
+  bullets.forEach(b=>ctx.fillRect(b.x,b.y,4,10));
+
+  enemies.forEach(e=>{
+    ctx.fillStyle=e.type==="tank"?"orange":
+                  e.type==="zigzag"?"pink":
+                  e.type==="shooter"?"blue":"red";
+    ctx.fillRect(e.x,e.y,30,30);
+  });
+
+  ctx.fillStyle="orange";
+  enemyBullets.forEach(b=>ctx.fillRect(b.x,b.y,6,10));
+
+  if(boss){
+    ctx.fillStyle="purple";
+    ctx.fillRect(boss.x,boss.y,boss.w,boss.h);
+    ctx.fillStyle="red";
+    ctx.fillRect(100,10,(boss.hp/(40+level*15))*200,6);
+  }
+
+  ctx.fillStyle="white";
+  ctx.fillText(`Score:${score}`,10,20);
+  ctx.fillText(`Level:${level}`,10,40);
+  ctx.fillText(`Lives:${lives}`,10,60);
+}
+
+/* ---------- LOOP ---------- */
+setInterval(()=>{ if(state==="play"&&!boss)spawnEnemy(); },spawnRate);
+(function loop(){update();draw();requestAnimationFrame(loop);})();
+</script>
